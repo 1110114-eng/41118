@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rivals 3D 槍戰競技場</title>
+    <!-- 載入 Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 設置 Inter 字體 */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght=400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* 深藍背景 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 1rem;
+            margin: 0;
+            overflow: hidden; /* Prevent body scroll due to absolute positioning */
+        }
+        .game-container {
+            width: 100%;
+            max-width: 600px;
+            padding: 1rem;
+            background-color: #1e293b; /* 藍灰色容器 */
+            border-radius: 1.5rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.7), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 10;
+            position: relative;
+        }
+        #gameCanvas {
+            /* Three.js output will be attached here */
+            border: 4px solid #f87171; /* 紅色邊框 */
+            background-color: #0f172a; /* 競技場背景 */
+            border-radius: 0.75rem;
+            cursor: crosshair; /* 準星游標 */
+            touch-action: none; /* 禁用瀏覽器默認的觸控行為 */
+            width: 100%; /* 響應式寬度 */
+            aspect-ratio: 1 / 1; /* 保持正方形 */
+            margin-bottom: 1rem;
+            overflow: hidden;
+        }
+        .control-info {
+            font-size: 0.875rem;
+            color: #94a3b8; /* 淺灰文字 */
+        }
+        .health-bar {
+            height: 10px;
+            border-radius: 5px;
+            background-color: #475569;
+            overflow: hidden;
+            transition: width 0.3s ease;
+        }
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        .modal-content {
+            background: #1e293b;
+            color: #f8fafc;
+            padding: 2.5rem;
+            border-radius: 1rem;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(255, 255, 255, 0.1);
+            animation: bounceIn 0.5s ease-out;
+            max-width: 90%;
+        }
+        @keyframes bounceIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div class="game-container">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-white mb-2 text-sky-400">
+            RIVALS 3D 槍戰競技場 💥
+        </h1>
+        <p class="text-sm sm:text-base text-slate-300 mb-4 text-center">
+            殲滅紅色 Rival！躲避他們的子彈。
+        </p>
+
+        <!-- Player & Rival Health Display -->
+        <div class="w-full max-w-[500px] mb-4 space-y-3">
+            <div class="flex flex-col">
+                <span class="text-blue-400 font-semibold mb-1">您 (Player) 健康值: <span id="playerHealthText">100</span>%</span>
+                <div id="playerHealthBar" class="health-bar">
+                    <div class="h-full bg-blue-500" style="width: 100%;"></div>
+                </div>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-red-400 font-semibold mb-1">Rival (AI) 健康值: <span id="rivalHealthText">100</span>%</span>
+                <div id="rivalHealthBar" class="health-bar">
+                    <div class="h-full bg-red-500" style="width: 100%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Canvas Container for Three.js -->
+        <div id="canvasContainer" style="width: 100%; aspect-ratio: 1 / 1; max-width: 500px;">
+            <div id="gameCanvas"></div>
+        </div>
+
+        <!-- Controls Information -->
+        <div class="mt-4 text-center">
+            <p class="control-info mb-1">
+                <span class="font-bold text-sky-300">移動:</span> W A S D 或 方向鍵
+            </p>
+            <p class="control-info">
+                <span class="font-bold text-sky-300">射擊:</span> 滑鼠/觸控點擊 (點擊方向即為射擊方向)
+            </p>
+        </div>
+
+        <!-- Start Button -->
+        <button id="startButton" class="mt-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transition duration-200">
+            開始遊戲
+        </button>
+    </div>
+
+    <!-- Game Over/Win Modal -->
+    <div id="endGameModal" class="modal">
+        <div class="modal-content">
+            <h2 id="modalTitle" class="text-4xl font-bold mb-4"></h2>
+            <p id="modalMessage" class="text-xl mb-6"></p>
+            <button class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-lg transition duration-200" onclick="restartGame()">
+                重新開始
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Three.js Globals ---
+        let scene, camera, renderer;
+        let playerMesh, rivalMesh, floorMesh;
+        const arenaSize = 80; // Size of the 3D arena (X and Z)
+
+        // --- Game Constants ---
+        const PLAYER_SIZE = 4;
+        const RIVAL_SIZE = 5;
+        const PLAYER_SPEED = 0.25;
+        const RIVAL_SPEED = 0.15;
+        const BULLET_RADIUS = 0.5;
+        const BULLET_SPEED = 0.4;
+        const MAX_PLAYER_HEALTH = 100;
+        const MAX_RIVAL_HEALTH = 100;
+        const RIVAL_FIRE_RATE = 60; // Rival fires every X frames (approx 1 second)
+
+        // --- Game State Variables ---
+        const container = document.getElementById('canvasContainer');
+        const modal = document.getElementById('endGameModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalMessage = document.getElementById('modalMessage');
+        const startButton = document.getElementById('startButton');
+        
+        const playerHealthBar = document.getElementById('playerHealthBar').firstElementChild;
+        const rivalHealthBar = document.getElementById('rivalHealthBar').firstElementChild;
+        const playerHealthText = document.getElementById('playerHealthText');
+        const rivalHealthText = document.getElementById('rivalHealthText');
+        
+        let player = { health: MAX_PLAYER_HEALTH };
+        let rival = { health: MAX_RIVAL_HEALTH };
+        let playerBullets = [];
+        let rivalBullets = [];
+        let keys = {};
+        let gameLoopRAF; // Request Animation Frame handle
+        let isRunning = false;
+        let rivalUpdateCount = 0;
+        
+        let rivalTarget = new THREE.Vector3(); // AI movement target
+        let rivalMoveTimer = 0;
+        const RIVAL_MOVE_DURATION = 120; // AI changes target every X frames (2 seconds)
+        
+        // Raycaster for shooting logic
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        
+        // --- Initialization ---
+
+        function setupThreeJS() {
+            // Scene Setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0f172a); // Deep blue
+
+            // Camera Setup (Perspective for slight 3D effect)
+            const aspect = container.clientWidth / container.clientHeight;
+            camera = new THREE.PerspectiveCamera(50, aspect, 0.1, 1000);
+            
+            // Position camera looking down and slightly angled
+            camera.position.set(0, 70, 40);
+            camera.lookAt(0, 0, 0);
+
+            // Renderer Setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            
+            // Attach renderer to the container
+            const canvasContainer = document.getElementById('gameCanvas');
+            canvasContainer.innerHTML = '';
+            canvasContainer.appendChild(renderer.domElement);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0x404040, 5); // soft white light
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 2);
+            directionalLight.position.set(20, 50, 20);
+            scene.add(directionalLight);
+        }
+
+        function createArena() {
+            // Floor (X-Z plane)
+            const floorGeometry = new THREE.PlaneGeometry(arenaSize, arenaSize);
+            const floorMaterial = new THREE.MeshLambertMaterial({ color: 0x1e293b, side: THREE.DoubleSide }); // Dark gray
+            floorMesh = new THREE.Mesh(floorGeometry, floorMaterial);
+            floorMesh.rotation.x = Math.PI / 2; // Rotate to lie on the X-Z plane
+            floorMesh.position.y = -0.5; // Slightly below y=0 for visual
+            scene.add(floorMesh);
+            
+            // Walls (simple boundaries visual only)
+            const wallMaterial = new THREE.MeshLambertMaterial({ color: 0x475569 }); // Slate gray
+            const wallThickness = 1;
+            const wallHeight = 5;
+
+            // North Wall (+Z)
+            const wallN = new THREE.Mesh(new THREE.BoxGeometry(arenaSize + wallThickness * 2, wallHeight, wallThickness), wallMaterial);
+            wallN.position.set(0, wallHeight / 2, arenaSize / 2 + wallThickness / 2);
+            scene.add(wallN);
+
+            // South Wall (-Z)
+            const wallS = new THREE.Mesh(new THREE.BoxGeometry(arenaSize + wallThickness * 2, wallHeight, wallThickness), wallMaterial);
+            wallS.position.set(0, wallHeight / 2, -arenaSize / 2 - wallThickness / 2);
+            scene.add(wallS);
+
+            // East Wall (+X)
+            const wallE = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wallHeight, arenaSize), wallMaterial);
+            wallE.position.set(arenaSize / 2 + wallThickness / 2, wallHeight / 2, 0);
+            scene.add(wallE);
+
+            // West Wall (-X)
+            const wallW = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wallHeight, arenaSize), wallMaterial);
+            wallW.position.set(-arenaSize / 2 - wallThickness / 2, wallHeight / 2, 0);
+            scene.add(wallW);
+        }
+
+        function createPlayerMesh() {
+            const geometry = new THREE.ConeGeometry(PLAYER_SIZE / 2, PLAYER_SIZE, 4); // Pyramid shape
+            const material = new THREE.MeshLambertMaterial({ color: 0x3b82f6 }); // Blue
+            playerMesh = new THREE.Mesh(geometry, material);
+            playerMesh.rotation.x = Math.PI / 2; // Point cone upwards
+            playerMesh.position.set(-arenaSize / 4, PLAYER_SIZE / 2, 0);
+            scene.add(playerMesh);
+            player.mesh = playerMesh;
+        }
+
+        function createRivalMesh() {
+            const geometry = new THREE.BoxGeometry(RIVAL_SIZE, RIVAL_SIZE, RIVAL_SIZE);
+            const material = new THREE.MeshLambertMaterial({ color: 0xef4444 }); // Red
+            rivalMesh = new THREE.Mesh(geometry, material);
+            rivalMesh.position.set(arenaSize / 4, RIVAL_SIZE / 2, 0);
+            scene.add(rivalMesh);
+            rival.mesh = rivalMesh;
+        }
+
+        function initGame() {
+            if (scene) {
+                // Clean up previous scene objects
+                while (scene.children.length > 0) {
+                    scene.remove(scene.children[0]);
+                }
+            } else {
+                setupThreeJS();
+            }
+            
+            // Recreate all game elements
+            createArena();
+            createPlayerMesh();
+            createRivalMesh();
+
+            player.health = MAX_PLAYER_HEALTH;
+            rival.health = MAX_RIVAL_HEALTH;
+            playerBullets = [];
+            rivalBullets = [];
+            keys = {};
+            rivalUpdateCount = 0;
+            rivalMoveTimer = 0;
+            
+            // Reset UI
+            modal.style.display = 'none';
+            startButton.style.display = 'block';
+            startButton.textContent = '開始遊戲';
+            isRunning = false;
+            
+            updateHealthDisplay();
+            animate(); // Ensure scene is rendered once
+        }
+        
+        // --- Drawing Functions ---
+
+        function updateHealthDisplay() {
+            // Player
+            const pHealthPct = Math.max(0, player.health / MAX_PLAYER_HEALTH) * 100;
+            playerHealthBar.style.width = `${pHealthPct}%`;
+            playerHealthBar.className = `h-full ${pHealthPct > 50 ? 'bg-blue-500' : pHealthPct > 20 ? 'bg-yellow-500' : 'bg-red-500'}`;
+            playerHealthText.textContent = Math.ceil(pHealthPct);
+
+            // Rival
+            const rHealthPct = Math.max(0, rival.health / MAX_RIVAL_HEALTH) * 100;
+            rivalHealthBar.style.width = `${rHealthPct}%`;
+            rivalHealthBar.className = `h-full ${rHealthPct > 50 ? 'bg-red-500' : rHealthPct > 20 ? 'bg-yellow-500' : 'bg-blue-500'}`;
+            rivalHealthText.textContent = Math.ceil(rHealthPct);
+        }
+        
+        // --- Update Functions ---
+        
+        function updatePlayer() {
+            const playerPos = player.mesh.position;
+            const delta = new THREE.Vector3();
+            
+            if (keys['w'] || keys['W'] || keys['ArrowUp']) delta.z -= 1;
+            if (keys['s'] || keys['S'] || keys['ArrowDown']) delta.z += 1;
+            if (keys['a'] || keys['A'] || keys['ArrowLeft']) delta.x -= 1;
+            if (keys['d'] || keys['D'] || keys['ArrowRight']) delta.x += 1;
+
+            if (delta.length() > 0) {
+                delta.normalize().multiplyScalar(PLAYER_SPEED);
+                playerPos.add(delta);
+                
+                // Rotation (Optional: Rotate to face movement direction for visual feedback)
+                if (delta.x !== 0 || delta.z !== 0) {
+                    player.mesh.rotation.y = Math.atan2(delta.x, delta.z);
+                }
+            }
+
+            // Keep player within bounds (X and Z)
+            playerPos.x = Math.max(-arenaSize / 2 + PLAYER_SIZE / 2, Math.min(arenaSize / 2 - PLAYER_SIZE / 2, playerPos.x));
+            playerPos.z = Math.max(-arenaSize / 2 + PLAYER_SIZE / 2, Math.min(arenaSize / 2 - PLAYER_SIZE / 2, playerPos.z));
+        }
+
+        function updateRival() {
+            const rivalPos = rival.mesh.position;
+            
+            // AI Movement: Move towards a random target point
+            if (rivalMoveTimer <= 0) {
+                // Set a new random target within the arena
+                rivalTarget.x = (Math.random() - 0.5) * (arenaSize - RIVAL_SIZE);
+                rivalTarget.z = (Math.random() - 0.5) * (arenaSize - RIVAL_SIZE);
+                rivalMoveTimer = RIVAL_MOVE_DURATION;
+            } else {
+                rivalMoveTimer--;
+            }
+            
+            const dx = rivalTarget.x - rivalPos.x;
+            const dz = rivalTarget.z - rivalPos.z;
+            const distance = Math.sqrt(dx * dx + dz * dz);
+
+            if (distance > RIVAL_SPEED) {
+                rivalPos.x += (dx / distance) * RIVAL_SPEED;
+                rivalPos.z += (dz / distance) * RIVAL_SPEED;
+            } else {
+                 rivalMoveTimer = 0; // Reached target, pick a new one immediately
+            }
+
+            // AI Shooting: Fire at the player periodically
+            if (rivalUpdateCount % RIVAL_FIRE_RATE === 0) {
+                fireRivalBullet(player.mesh.position);
+            }
+            rivalUpdateCount++;
+            
+            // Rival Rotation: Always face the player
+            rival.mesh.lookAt(player.mesh.position.x, rivalPos.y, player.mesh.position.z);
+        }
+
+        function updateBullets(bullets, isPlayerBullet) {
+            let nextBullets = [];
+
+            for (const bullet of bullets) {
+                // Update position
+                bullet.mesh.position.add(bullet.velocity);
+                
+                const pos = bullet.mesh.position;
+
+                // 1. Check bounds
+                if (pos.x < -arenaSize / 2 || pos.x > arenaSize / 2 || pos.z < -arenaSize / 2 || pos.z > arenaSize / 2) {
+                    scene.remove(bullet.mesh);
+                    continue; // Bullet is out of bounds
+                }
+
+                // 2. Check collision
+                let hit = false;
+                
+                if (isPlayerBullet) {
+                    // Player bullet hits Rival
+                    if (pos.distanceTo(rival.mesh.position) < (BULLET_RADIUS + RIVAL_SIZE / 2)) {
+                        rival.health -= 5;
+                        updateHealthDisplay();
+                        hit = true;
+                        if (rival.health <= 0) {
+                            endGame('win');
+                            return [];
+                        }
+                    }
+                } else {
+                    // Rival bullet hits Player
+                    if (pos.distanceTo(player.mesh.position) < (BULLET_RADIUS + PLAYER_SIZE / 2)) {
+                        player.health -= 10;
+                        updateHealthDisplay();
+                        hit = true;
+                        if (player.health <= 0) {
+                            endGame('lose');
+                            return [];
+                        }
+                    }
+                }
+
+                if (!hit) {
+                    nextBullets.push(bullet);
+                } else {
+                    // Remove bullet from scene on hit
+                    scene.remove(bullet.mesh);
+                }
+            }
+            return nextBullets;
+        }
+
+        // --- Input and Firing ---
+        
+        function firePlayerBullet(direction) {
+            if (!isRunning) return;
+
+            const geometry = new THREE.SphereGeometry(BULLET_RADIUS, 8, 8);
+            const material = new THREE.MeshLambertMaterial({ color: 0x81c784 }); // Light Green Bullet
+            const bulletMesh = new THREE.Mesh(geometry, material);
+            
+            // Start bullet from player position
+            const startPos = player.mesh.position.clone();
+            bulletMesh.position.copy(startPos);
+            // Offset the bullet slightly so it doesn't immediately collide with the player
+            bulletMesh.position.y = 1; 
+
+            // Calculate velocity vector
+            const velocity = direction.clone().sub(playerMesh.position);
+            velocity.y = 0; // Keep movement on the X-Z plane
+            velocity.normalize().multiplyScalar(BULLET_SPEED);
+
+            scene.add(bulletMesh);
+
+            playerBullets.push({
+                mesh: bulletMesh,
+                velocity: velocity,
+            });
+        }
+        
+        function fireRivalBullet(targetPos) {
+            if (!isRunning) return;
+            
+            const geometry = new THREE.SphereGeometry(BULLET_RADIUS, 8, 8);
+            const material = new THREE.MeshLambertMaterial({ color: 0xffa000 }); // Orange Bullet
+            const bulletMesh = new THREE.Mesh(geometry, material);
+            
+            bulletMesh.position.copy(rival.mesh.position);
+            bulletMesh.position.y = 1; 
+
+            const velocity = targetPos.clone().sub(rival.mesh.position);
+            velocity.y = 0; // Keep movement on the X-Z plane
+            velocity.normalize().multiplyScalar(BULLET_SPEED * 0.7);
+
+            scene.add(bulletMesh);
+
+            rivalBullets.push({
+                mesh: bulletMesh,
+                velocity: velocity,
+            });
+        }
+
+        // --- Game Loop and Lifecycle ---
+
+        function gameLoop() {
+            if (!isRunning) {
+                renderer.render(scene, camera);
+                gameLoopRAF = requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            // 1. Update positions
+            updatePlayer();
+            updateRival();
+            playerBullets = updateBullets(playerBullets, true);
+            rivalBullets = updateBullets(rivalBullets, false);
+            
+            // 2. Render scene
+            renderer.render(scene, camera);
+            gameLoopRAF = requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            if (isRunning) return;
+            isRunning = true;
+            startButton.style.display = 'none';
+            modal.style.display = 'none';
+            // Start the main game loop
+            gameLoopRAF = requestAnimationFrame(gameLoop);
+        }
+
+        function endGame(result) {
+            isRunning = false;
+            cancelAnimationFrame(gameLoopRAF);
+            
+            // Remove all bullets from the scene
+            [...playerBullets, ...rivalBullets].forEach(b => scene.remove(b.mesh));
+            playerBullets = [];
+            rivalBullets = [];
+            
+            if (result === 'win') {
+                modalTitle.textContent = '🏆 勝利！';
+                modalMessage.textContent = '您成功擊敗了 Rival 競爭者！';
+                modalTitle.className = 'text-4xl font-bold mb-4 text-emerald-400';
+            } else {
+                modalTitle.textContent = '💥 戰敗！';
+                modalMessage.textContent = '您被 Rival 擊敗了，再試一次吧。';
+                modalTitle.className = 'text-4xl font-bold mb-4 text-red-400';
+            }
+            
+            renderer.render(scene, camera); // Final render
+            modal.style.display = 'flex';
+        }
+
+        window.restartGame = function() {
+            initGame();
+            startGame(); 
+        }
+
+        // --- Event Listeners ---
+        
+        // Keyboard movement
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (e.key === ' ' && !isRunning) {
+                startGame();
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Mouse/Touch shooting
+        function handleShoot(clientX, clientY) {
+            if (!isRunning) {
+                startGame();
+                return;
+            }
+            
+            const rect = renderer.domElement.getBoundingClientRect();
+            
+            // Convert client coordinates to normalized device coordinates (-1 to +1)
+            mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+            // Set up raycaster from camera through the mouse position
+            raycaster.setFromCamera(mouse, camera);
+
+            // Create a plane at y=0 for the ray to intersect with (our ground level)
+            const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+            const intersectionPoint = new THREE.Vector3();
+
+            // Find the intersection point on the ground plane
+            if (raycaster.ray.intersectPlane(plane, intersectionPoint)) {
+                // The intersectionPoint is our target X-Z coordinate
+                firePlayerBullet(intersectionPoint);
+                
+                // Optional: Rotate player to face the target
+                player.mesh.lookAt(intersectionPoint.x, player.mesh.position.y, intersectionPoint.z);
+            }
+        }
+        
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            handleShoot(e.clientX, e.clientY);
+        });
+        
+        renderer.domElement.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            handleShoot(touch.clientX, touch.clientY);
+        }, { passive: false });
+
+        // Handle window resizing
+        function onWindowResize() {
+            if (!container) return;
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+
+            renderer.setSize(width, height);
+            
+            // Rerender on resize to update view, even if paused
+            if (!isRunning) renderer.render(scene, camera);
+        }
+
+        // Start Button
+        startButton.addEventListener('click', startGame);
+        window.addEventListener('resize', onWindowResize);
+        window.addEventListener('load', initGame);
+
+    </script>
+</body>
+</html>
